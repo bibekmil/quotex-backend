@@ -1,26 +1,39 @@
-from flask import Flask, jsonify, request
-import requests
+from flask import Flask, jsonify
+from flask_cors import CORS
 import pandas as pd
 import ta
+import random
 
 app = Flask(__name__)
+CORS(app)
 
-def fetch_binance_data(symbol="BTCUSDT", interval="1m", limit=100):
-    url = f"https://api.binance.com/api/v3/klines?symbol={symbol}&interval={interval}&limit={limit}"
-    response = requests.get(url)
-    data = response.json()
-    df = pd.DataFrame(data, columns=[
-        "timestamp", "open", "high", "low", "close", "volume",
-        "close_time", "quote_asset_volume", "number_of_trades",
-        "taker_buy_base_volume", "taker_buy_quote_volume", "ignore"
-    ])
-    df["close"] = pd.to_numeric(df["close"])
-    return df
+# Simulated market list with payout
+markets = [
+    {"name": "EURUSD", "payout": 82},
+    {"name": "GBPUSD", "payout": 85},
+    {"name": "USDJPY", "payout": 80},
+    {"name": "AUDUSD", "payout": 78},
+    {"name": "NZDUSD", "payout": 76},
+    {"name": "USDCHF", "payout": 79},
+    {"name": "USDCAD", "payout": 77},
+    {"name": "EURJPY", "payout": 81},
+    {"name": "GBPJPY", "payout": 83},
+    {"name": "EURGBP", "payout": 75}
+    # Add more markets as needed
+]
 
-def calculate_signal(df):
-    df["rsi"] = ta.momentum.RSIIndicator(df["close"], window=14).rsi()
-    df["ema"] = ta.trend.EMAIndicator(df["close"], window=9).ema_indicator()
+def generate_dummy_candles():
+    data = {
+        "open": [random.uniform(1.1, 1.2) for _ in range(50)],
+        "high": [random.uniform(1.2, 1.25) for _ in range(50)],
+        "low": [random.uniform(1.05, 1.1) for _ in range(50)],
+        "close": [random.uniform(1.1, 1.2) for _ in range(50)],
+    }
+    return pd.DataFrame(data)
 
+def get_signal(df):
+    df["rsi"] = ta.momentum.RSIIndicator(close=df["close"]).rsi()
+    df["ema"] = ta.trend.EMAIndicator(close=df["close"], window=10).ema_indicator()
     latest = df.iloc[-1]
     if latest["rsi"] < 30 and latest["close"] > latest["ema"]:
         return "UP"
@@ -29,15 +42,19 @@ def calculate_signal(df):
     else:
         return "WAIT"
 
-@app.route("/signal", methods=["GET"])
-def get_signal():
-    symbol = request.args.get("symbol", "BTCUSDT")
-    try:
-        df = fetch_binance_data(symbol)
-        signal = calculate_signal(df)
-        return jsonify({"symbol": symbol, "signal": signal})
-    except Exception as e:
-        return jsonify({"error": str(e)})
+@app.route("/signals", methods=["GET"])
+def get_signals():
+    sorted_markets = sorted(markets, key=lambda x: x["payout"], reverse=True)
+    result = []
+    for market in sorted_markets:
+        df = generate_dummy_candles()
+        signal = get_signal(df)
+        result.append({
+            "market": market["name"],
+            "payout": market["payout"],
+            "signal": signal
+        })
+    return jsonify(result)
 
 if __name__ == "__main__":
-    app.run()
+    app.run(debug=True, port=5000)
